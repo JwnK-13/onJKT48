@@ -90,7 +90,7 @@ async function dashboard(showArchive=false){
  <div class="actions">${button('edit','Edit acara',e.id)}${button('tokens','Kelola token',e.id)}</div></div>
  <div class="control"><strong>Kontrol siaran</strong><small>${e.video?'✓ Link YouTube tersimpan':'Tambahkan link lewat Edit acara untuk memulai live.'}</small>
  <div class="actions">${['soon','live','done'].map(k=>`<button type="button" data-act="${k}" data-id="${e.id}" class="${e.state===k?'current':'neutral'}" ${e.state===k||k==='live'&&!e.video?'disabled':''}>${k==='live'?'Live':labels[k]}</button>`).join('')}</div>
- ${e.state==='done'?button('archive','Hapus dari streaming',e.id,'archiveAction'):''}</div></article>`).join('')||'<div class="panel">Belum ada acara. Klik Buat acara untuk menjadwalkan nobar pertama.</div>'}`
+ ${e.state==='done'?button('archive','Hapus dari halaman utama',e.id,'archiveAction'):''}</div></article>`).join('')||'<div class="panel">Belum ada acara. Klik Buat acara untuk menjadwalkan nobar pertama.</div>'}`
 }
 function edit(id){
  const e=events.find(v=>v.id===id)||{starts:new Date()}
