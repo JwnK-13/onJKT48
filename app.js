@@ -12,25 +12,30 @@ function toast(msg){clearTimeout(timer);$('#toast').textContent=msg;timer=setTim
 async function api(action,data={}){
  if(demo)return window.simulate(action,data)
  const r=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data})})
- const x=await r.json()
+ const x=await r.json().catch(()=>{throw Error('Respons server tidak valid. Cek deployment API.')})
  if(!r.ok){if(admin&&r.status===401)login();throw Error(x.error||'Permintaan gagal.')}
  return x
 }
 function popup(html){modal.innerHTML='<button class="close" aria-label="Tutup" data-act="close">×</button>'+html;modal.showModal()}
 const button=(act,label,id='',cls='light')=>`<button type="button" class="${cls}" data-act="${act}" data-id="${id}">${label}</button>`
 const row=(e,buttons)=>`<article class="row"><time><b>${fmt(e.starts,{day:'2-digit'})}</b>${fmt(e.starts,{month:'short'})}</time><div class="grow"><strong>${esc(e.title)}</strong><small>${time(e.starts)} · ${labels[e.state]}</small></div>${buttons}</article>`
-function draw(){
- const e=events.find(v=>v.id===selected)||events[0]
- selected=e?.id||''
- main.innerHTML=`<section class="hero"><div class="art"><img src="/onjkt.webp" alt="Komunitas onJKT48"></div><div class="info"><div class="kicker"><i></i> NOBAR KOMUNITAS ${e?badge(e):''}</div><h1>${e?esc(e.title):'Nobar bareng onJKT48'}</h1>${e?`<p>${date(e.starts)}<br>${time(e.starts)}</p><button data-act="join" class="white">Masuk ruang nobar <span>→</span></button>`:'<p>Belum ada acara terjadwal.<br>Cek lagi nanti, ya!</p>'}</div></section>
- <section id="schedule"><div class="heading"><h2>Jadwal nobar</h2><span>Waktu Indonesia Barat</span></div>${events.map(v=>row(v,button('choose','Masuk ↗',v.id))).join('')||'<p>Jadwal akan muncul setelah admin membuka acara.</p>'}</section>`
+function ordered(list){
+ const rank={live:0,soon:1,draft:2,done:3}
+ return [...list].sort((a,b)=>rank[a.state]-rank[b.state]||(a.state==='done'?-1:1)*(Date.parse(a.starts)-Date.parse(b.starts)))
 }
+const cover=e=>demo&&e.poster?'data:image/jpeg;base64,'+e.poster:e.poster_key?'/api/room?id='+e.id+'&v='+e.poster_key:'/onjkt.webp'
+function draw(){
+ selected=events[0]?.id||''
+ main.innerHTML=`<div class="mast hero"><div><div class="kicker"><i></i> ONJKT48 COMMUNITY</div><h1>Ruang nobar</h1><p>Pilih acara dan masuk dengan token kamu.</p></div><img src="/onjkt.webp" alt="onJKT48"></div>
+ <section id="schedule"><div class="heading"><h2>Jadwal nobar</h2><span>Waktu Indonesia Barat</span></div><div class="grid">${events.map(e=>`<article class="card"><div class="photo"><img loading="lazy" src="${cover(e)}" alt="${esc(e.title)}"></div><div class="details">${badge(e)}<small>${date(e.starts)} · ${time(e.starts)}</small><h3>${esc(e.title)}</h3><p>${esc(e.description)}</p>${button('choose','Masuk dengan token →',e.id,'primary')}</div></article>`).join('')||'<p>Belum ada acara terjadwal.</p>'}</div></section>`
+}
+
 async function refresh(){
  const n=++sequence
  const list=await api('list')
  if(n!==sequence||(modal.open&&!playing))return
- const changed=JSON.stringify(events)!==JSON.stringify(list)
- events=list
+ const changed=JSON.stringify(events)!==JSON.stringify(ordered(list))
+ events=ordered(list)
  if(!selected)selected=events[0]?.id||''
  if(!selected){playing='';draw();return}
  const e=events.find(v=>v.id===selected)
@@ -40,13 +45,13 @@ async function refresh(){
  else if(playing||changed||!$('.hero')){if(playing)toast('Akses berakhir atau acara ditutup.');playing='';draw()}
 }
 function watch(e,x){
- const key=e.id+':'+x.video
+ const key=[e.id,x.state,x.video,e.starts,e.title].join(':')
  if(key===playing)return
  playing=key
  modal.close()
- main.innerHTML=`<section class="room">${button('back','← Semua acara')}<h2>${esc(e.title)}</h2><p>${date(e.starts)} · ${time(e.starts)}</p><div class="screen">${!x.video?'Token diterima. Menunggu admin memulai siaran…':demo?'Akses berhasil · Pemutar YouTube aktif di situs produksi.':`<iframe src="https://www.youtube-nocookie.com/embed/${x.video}?playsinline=1" title="Siaran YouTube" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`}</div></section>`
+ main.innerHTML=`<section class="room">${button('back','← Semua acara')}<h2>${esc(e.title)}</h2><p>${date(e.starts)} · ${time(e.starts)}</p><div class="screen">${!x.video?(x.state==='done'?'Siaran sudah selesai. Akses kamu tetap aktif.':'Token diterima. Menunggu admin memulai siaran…'):demo?'Akses berhasil · Pemutar YouTube aktif di situs produksi.':`<iframe src="https://www.youtube-nocookie.com/embed/${x.video}?playsinline=1" title="Siaran YouTube" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`}</div></section>`
 }
-let browsing=false
+let browsing=true
 async function choose(id){
  ++sequence
  selected=id
@@ -61,15 +66,54 @@ function login(){
  links.innerHTML='<a href="/">Halaman nobar</a>'
  main.innerHTML=`<form class="panel login" id="login"><h2>Studio onJKT48</h2><label>Email admin<input name="email" type="email" required autocomplete="username"></label><label>Kata sandi<input type="password" name="password" required autocomplete="current-password"></label><button>Masuk</button></form>`
 }
+let posterChange,converting=false
 async function dashboard(){
- events=await api('events')
- links.innerHTML='<a href="/">Lihat situs</a>'+button('logout','Keluar')
- main.innerHTML=`<div class="heading"><h2>Studio acara</h2>${button('edit','＋ Acara baru','','primary')}</div>${events.map(e=>row(e,button('edit','Atur',e.id)+button('tokens','Token',e.id))).join('')||'<p>Buat acara pertama untuk menyiapkan token.</p>'}`
+ events=ordered(await api('events'))
+ links.innerHTML='<a href="/">Lihat situs ↗</a>'+button('logout','Keluar')
+ main.innerHTML=`<div class="heading"><div><div class="eyebrow">STUDIO ONJKT48</div><h2>Kelola acara</h2></div>${button('edit','＋ Buat acara','','primary')}</div>
+ <p class="hint">Semua status bisa dimasuki dengan token. Video hanya tampil saat live.</p>
+ ${events.map(e=>`<article class="studio"><img src="${cover(e)}" alt=""><div class="meta">${badge(e)}<h3>${esc(e.title)}</h3><small>${date(e.starts)} · ${time(e.starts)}</small>
+ <div class="actions">${button('edit','Edit acara',e.id)}${button('tokens','Kelola token',e.id)}</div></div>
+ <div class="control"><strong>Kontrol siaran</strong><small>${e.video?'✓ Link YouTube tersimpan':'Tambahkan link lewat Edit acara untuk memulai live.'}</small>
+ <div class="actions">${['soon','live','done'].map(k=>`<button type="button" data-act="${k}" data-id="${e.id}" class="${e.state===k?'current':'neutral'}" ${e.state===k||k==='live'&&!e.video?'disabled':''}>${k==='live'?'Live':labels[k]}</button>`).join('')}</div></div></article>`).join('')||'<div class="panel">Belum ada acara. Klik Buat acara untuk menjadwalkan nobar pertama.</div>'}`
 }
 function edit(id){
- const e=events.find(v=>v.id===id)||{starts:new Date(),state:'draft'}
- main.innerHTML=`<form class="panel" id="save">${button('dashboard','← Studio')}<h2>${id?'Atur acara':'Acara baru'}</h2><input type="hidden" name="id" value="${id}"><label>Nama acara<input name="title" required maxlength="90" value="${esc(e.title)}"></label><label>Jadwal (WIB)<input type="datetime-local" name="starts" required value="${inputDate(e.starts)}"></label><label>Link YouTube<input name="link" type="url" required placeholder="https://www.youtube.com/live/…" value="${e.video?'https://youtu.be/'+e.video:''}"></label><label>Status<select name="state">${Object.entries(labels).map(([k,v])=>`<option value="${k}" ${e.state===k?'selected':''}>${v}</option>`).join('')}</select></label><small>Terjadwal membuka ruang tunggu. Pilih Sedang live untuk menayangkan video. Draf dan Selesai menutup ruang.</small><button>Simpan acara</button></form>`
+ const e=events.find(v=>v.id===id)||{starts:new Date()}
+ posterChange=undefined;converting=false
+ main.innerHTML=`<form class="panel editor" id="save">${button('dashboard','← Daftar acara')}<h2>${id?'Edit acara':'Buat acara'}</h2>
+ <div class="fields"><div class="stack"><input type="hidden" name="eventId" value="${id}"><label>Judul acara<input name="title" required maxlength="90" placeholder="Contoh: Pajama Drive" value="${esc(e.title)}"></label>
+ <label>Jadwal (WIB)<input type="datetime-local" name="starts" required value="${inputDate(e.starts)}"></label>
+ <label>Link YouTube ${e.state==='live'?'(wajib saat live)':'(opsional)'}<input name="link" type="text" inputmode="url" placeholder="https://youtube.com/live/…" ${e.state==='live'?'required':''} value="${e.video?'https://youtu.be/'+e.video:''}"></label>
+ <label>Tentang acara<textarea name="description" maxlength="1200" rows="4" placeholder="Info singkat untuk penonton">${esc(e.description)}</textarea></label></div>
+ <div class="stack"><label>Poster acara<input id="photo" type="file" accept="image/jpeg,image/png,image/webp"></label><img id="preview" src="${cover(e)}" alt="Pratinjau poster"><small>JPG, PNG atau WebP hingga 12 MB. Tanpa foto, poster komunitas akan dipakai.</small>${button('remove','Pakai poster bawaan')}</div></div>
+ <small>${id?'Status dapat diubah di daftar acara.':'Acara baru langsung terjadwal. Aktifkan live dari daftar acara saat sudah siap.'}</small>
+ <div id="feedback" role="status"></div><button type="submit">Simpan acara</button></form>`
+ window.scrollTo(0,0)
+ const form=$('#save'),picker=$('#photo')
+ picker.onchange=async()=>{
+ const file=picker.files[0]
+ if(!file)return
+ const notice=$('#feedback'),submit=form.querySelector('[type=submit]'),remove=form.querySelector('[data-act=remove]')
+ converting=submit.disabled=remove.disabled=picker.disabled=true
+ notice.textContent='Menyiapkan foto…'
+ try{
+ if(file.size>12*1024**2||!['image/jpeg','image/webp','image/png'].includes(file.type))throw Error('Pilih JPG, PNG atau WebP maksimal 12 MB.')
+ const image=await createImageBitmap(file)
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
+ const factor=Math.min(1,1280/Math.max(image.width,image.height))
+ canvas.width=Math.max(1,Math.round(image.width*factor));canvas.height=Math.max(1,Math.round(image.height*factor))
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+ ctx.drawImage(image,0,0,canvas.width,canvas.height);image.close()
+ let jpeg
+ for(const q of [.88,.77,.63,.48,.32]){jpeg=canvas.toDataURL('image/jpeg',q);if(jpeg.length<700000)break}
+ if(jpeg.length>=700000||!jpeg.startsWith('data:image/jpeg;base64,'))throw Error('Gunakan foto berukuran lebih kecil.')
+ if(!form.isConnected)return
+ posterChange=jpeg.split(',')[1];$('#preview').src=jpeg;notice.textContent='Poster siap disimpan.'
+ }catch(err){picker.value='';notice.textContent=err.message||'Foto tidak terbaca.'}
+ finally{if(form.isConnected)converting=submit.disabled=remove.disabled=picker.disabled=false}
+ }
 }
+
 async function tokens(id,page=0){
  selected=id;offset=page
  const list=await api('passes',{id,offset})
@@ -86,13 +130,25 @@ document.addEventListener('submit',ev=>{
  ev.preventDefault()
  const f=ev.target,data=Object.fromEntries(new FormData(f))
  run(ev.submitter,async()=>{
- switch(f.id){
+ switch(f.getAttribute('id')){
  case 'enter':{
  const x=await api('enter',{...data,id:selected})
  if(!x.access)throw Error('Akses belum aktif.')
  browsing=false;watch(events.find(e=>e.id===selected),x);break}
  case 'login':await api('login',data);await dashboard();break
- case 'save':await api('save',{...data,starts:new Date(data.starts+':00+07:00').toISOString()});await dashboard();toast('Acara disimpan.');break
+ case 'save':{
+ const notice=$('#feedback')
+ notice.textContent='Menyimpan…'
+ try{
+ if(converting)throw Error('Tunggu hingga pratinjau poster siap.')
+ if(!data.title.trim())throw Error('Judul wajib diisi.')
+ const starts=new Date(data.starts.slice(0,16)+':00+07:00').toISOString()
+ const result=await api('save',{id:data.eventId,title:data.title,description:data.description,starts,link:data.link.trim(),poster:posterChange})
+ notice.textContent='Tersimpan.'
+ await dashboard()
+ toast('Acara disimpan.')
+ }catch(err){notice.textContent=err.message;throw err}
+ break}
  case 'issue':{
  latest=(await api('issue',{id:selected,count:Number(data.count)})).join('\n')
  popup(`<h2>Token siap dibagikan</h2><p>Simpan sekarang. Kode lengkap hanya muncul sekali.</p><textarea readonly rows="7">${esc(latest)}</textarea>${button('download','Unduh TXT','','primary')} ${button('copy','Salin semua')}`)
@@ -113,6 +169,11 @@ document.addEventListener('click',ev=>{
  case 'logout':await api('logout');login();break
  case 'dashboard':await dashboard();break
  case 'edit':edit(id);break
+ case 'remove':posterChange=null;$('#photo').value='';$('#preview').src='/onjkt.webp';break
+ case 'live':case 'soon':case 'done':
+ if(confirm('Ubah status “'+events.find(e=>e.id===id).title+'” menjadi '+labels[act]+'?')){
+ await api('status',{id,state:act});await dashboard();toast('Status diperbarui.')
+ }break
  case 'tokens':await tokens(id);break
  case 'reload':case 'next':case 'prev':await tokens(selected,offset+(act==='next'?100:act==='prev'?-100:0));break
  case 'reset':case 'revoke':

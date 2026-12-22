@@ -1,4 +1,4 @@
-import {randomBytes,createHash} from 'node:crypto'
+import {randomBytes,createHash,randomUUID} from 'node:crypto'
 const hash=v=>createHash('sha256').update(v).digest('hex')
 const fail=(msg,status=400)=>{throw Object.assign(new Error(msg),{status})}
 const uuid=v=>/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(String(v))?String(v):fail('ID tidak valid.')
@@ -14,7 +14,6 @@ export function youtube(s){
 export default async function handler(req,res){
  res.setHeader('Cache-Control','private, no-store')
  try{
- if(req.method!=='POST'||req.headers.origin!=='https://'+req.headers.host||req.headers['content-type']?.split(';')[0]!=='application/json')fail('Permintaan ditolak.',403)
  const {SUPABASE_URL:url,SUPABASE_SERVICE_ROLE_KEY:key,ADMIN_USER_ID:owner}=process.env
  if(!url||!key||!owner)fail('Konfigurasi server belum lengkap.',503)
  const {action:a,id,title,starts,state,link,count,email,password,code}=req.body||{}
@@ -25,16 +24,31 @@ export default async function handler(req,res){
  if(!r.ok){
  console.error('onJKT48',a?.toString().slice(0,16),r.status)
  if(r.status===429)fail('Terlalu banyak percobaan. Tunggu sebentar.',429)
+ if(!auth){
+ const info=await r.json().catch(()=>({}))
+ console.error('Database',info.code)
+ if(['42703','PGRST204','23502'].includes(info.code))fail('Jalankan setup.sql versi 2 di Supabase terlebih dulu.',409)
+ if(info.code==='23514')fail('Periksa data. Acara live memerlukan video YouTube.',409)
+ }
  if(auth)fail('Login gagal atau sesi berakhir.',401)
  fail('Gagal mengakses data. Cek konfigurasi dan setup.sql.',502)
  }
  return r.status===204?null:r.json()
  }
+ if(req.method==='GET'){
+ const params=new URL(req.url,'https://local.invalid').searchParams
+ const [photo]=await call('on_events?select=poster&id=eq.'+uuid(params.get('id'))+'&poster_key=eq.'+uuid(params.get('v')))
+ if(!photo?.poster)fail('Poster tidak ditemukan.',404)
+ res.setHeader('Content-Type','image/jpeg')
+ res.setHeader('Cache-Control','public,max-age=86400,immutable')
+ return res.status(200).end(Buffer.from(photo.poster,'base64'))
+ }
+ if(req.method!=='POST'||req.headers.origin!=='https://'+req.headers.host||req.headers['content-type']?.split(';')[0]!=='application/json')fail('Permintaan ditolak.',403)
  const out=x=>res.status(200).json(x)
  let device=cookie('seat')
  if(a==='list'){
  if(!/^[a-f0-9]{64}$/.test(device))set('seat',randomBytes(32).toString('hex'),15552000)
- return out(await call('on_events?select=id,title,starts,state&state=in.(live,soon)&order=state.asc,starts.asc'))
+ return out(await call('on_events?select=id,title,starts,state,description,poster_key&order=starts.asc'))
  }
  if(a==='enter'||a==='check'){
  uuid(id)
@@ -48,8 +62,8 @@ export default async function handler(req,res){
  }
  const [pass]=await call('on_passes?select=id&event=eq.'+id+'&device=eq.'+d+'&revoked=eq.false')
  if(!pass)return out({})
- const [e]=await call('on_events?id=eq.'+id+'&state=in.(live,soon)&select=state,video')
- return out(e?{access:true,video:e.state==='live'?e.video:null}:{})
+ const [e]=await call('on_events?id=eq.'+id+'&select=state,video')
+ return out(e?{access:true,state:e.state,video:e.state==='live'?e.video:null}:{})
  }
  if(a==='logout'){set('admin','',0);return out({})}
  if(a==='login'){
@@ -61,12 +75,28 @@ export default async function handler(req,res){
  }
  const jwt=cookie('admin')
  if(!jwt||(await call('user','GET',undefined,jwt,true)).id!==owner)fail('Masuk sebagai admin.',401)
- if(a==='events')return out(await call('on_events?order=starts.desc'))
+ if(a==='events')return out(await call('on_events?select=id,title,starts,state,video,description,poster_key&order=starts.desc'))
+ if(a==='status'){
+ uuid(id)
+ if(!['soon','live','done'].includes(state))fail('Status tidak valid.')
+ const [changed]=await call('on_events?id=eq.'+id+'&select=id,state'+(state==='live'?'&video=not.is.null':''),'PATCH',{state})
+ if(!changed)fail('Tambahkan link YouTube di Edit acara terlebih dulu.')
+ return out(changed)
+ }
  if(a==='save'){
- const video=youtube(link)
- if(!video)fail('Masukkan link video atau live YouTube yang valid.')
- if(!['draft','soon','live','done'].includes(state)||!title?.trim()||title.length>90||!Number.isFinite(Date.parse(starts)))fail('Periksa data acara.')
- const [event]=await call('on_events'+(id?'?id=eq.'+uuid(id):''),id?'PATCH':'POST',{title:title.trim(),starts,state,video})
+ const {description='',poster}=req.body
+ const raw=String(link||'').trim()
+ const video=raw?youtube(/^https?:\/\//i.test(raw)?raw:'https://'+raw):null
+ if(raw&&!video)fail('Link YouTube tidak valid. Kosongkan jika belum ada.')
+ if(typeof title!=='string'||!title.trim()||title.length>90||!Number.isFinite(Date.parse(starts))||typeof description!=='string'||description.length>1200)fail('Periksa judul, deskripsi dan jadwal.')
+ const data={title:title.trim(),starts,video,description:description.trim()}
+ if(!id)data.state='soon'
+ if(poster===null)Object.assign(data,{poster:null,poster_key:null})
+ else if(poster!==undefined){
+ if(typeof poster!=='string'||poster.length>700000||!/^\/9j\/[A-Za-z0-9+/]+=*$/.test(poster))fail('Poster tidak valid atau terlalu besar.')
+ Object.assign(data,{poster,poster_key:randomUUID()})
+ }
+ const [event]=await call('on_events?select=id'+(id?'&id=eq.'+uuid(id):''),id?'PATCH':'POST',data)
  if(!event)fail('Acara tidak ditemukan.')
  return out(event)
  }
