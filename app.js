@@ -72,15 +72,25 @@ function login(){
  main.innerHTML=`<form class="panel login" id="login"><h2>Studio onJKT48</h2><label>Email admin<input name="email" type="email" required autocomplete="username"></label><label>Kata sandi<input type="password" name="password" required autocomplete="current-password"></label><button>Masuk</button></form>`
 }
 let posterChange,converting=false
-async function dashboard(){
+let archiveView=false
+async function dashboard(showArchive=false){
  events=ordered(await api('events'))
+ archiveView=showArchive
+ const active=events.filter(e=>!e.archived),saved=events.filter(e=>e.archived)
+ const tabs=`<div class="sections">${button('dashboard','Di streaming ('+active.length+')','',archiveView?'light':'primary')}${button('archives','Arsip ('+saved.length+')','',archiveView?'primary':'light')}</div>`
  links.innerHTML='<a href="/">Lihat situs ↗</a>'+button('logout','Keluar')
+ if(archiveView){
+ main.innerHTML=`<div class="heading"><h2>Arsip acara</h2></div>${tabs}<p class="hint">Acara di sini tidak tampil di halaman streaming. Token lama bisa dipakai lagi setelah acara dipulihkan.</p>
+ ${saved.map(e=>`<article class="row"><div class="grow"><strong>${esc(e.title)}</strong><small>${date(e.starts)} · ${time(e.starts)}</small></div>${button('restore','Pulihkan',e.id)}</article>`).join('')||'<p>Belum ada acara yang diarsipkan.</p>'}`
+ return
+ }
  main.innerHTML=`<div class="heading"><div><div class="eyebrow">STUDIO ONJKT48</div><h2>Kelola acara</h2></div>${button('edit','＋ Buat acara','','primary')}</div>
- <p class="hint">Semua status bisa dimasuki dengan token. Video hanya tampil saat live.</p>
- ${events.map(e=>`<article class="studio"><img src="${cover(e)}" alt=""><div class="meta">${badge(e)}<h3>${esc(e.title)}</h3><small>${date(e.starts)} · ${time(e.starts)}</small>
+ ${tabs}<p class="hint">Semua status bisa dimasuki dengan token. Video hanya tampil saat live.</p>
+ ${active.map(e=>`<article class="studio"><img src="${cover(e)}" alt=""><div class="meta">${badge(e)}<h3>${esc(e.title)}</h3><small>${date(e.starts)} · ${time(e.starts)}</small>
  <div class="actions">${button('edit','Edit acara',e.id)}${button('tokens','Kelola token',e.id)}</div></div>
  <div class="control"><strong>Kontrol siaran</strong><small>${e.video?'✓ Link YouTube tersimpan':'Tambahkan link lewat Edit acara untuk memulai live.'}</small>
- <div class="actions">${['soon','live','done'].map(k=>`<button type="button" data-act="${k}" data-id="${e.id}" class="${e.state===k?'current':'neutral'}" ${e.state===k||k==='live'&&!e.video?'disabled':''}>${k==='live'?'Live':labels[k]}</button>`).join('')}</div></div></article>`).join('')||'<div class="panel">Belum ada acara. Klik Buat acara untuk menjadwalkan nobar pertama.</div>'}`
+ <div class="actions">${['soon','live','done'].map(k=>`<button type="button" data-act="${k}" data-id="${e.id}" class="${e.state===k?'current':'neutral'}" ${e.state===k||k==='live'&&!e.video?'disabled':''}>${k==='live'?'Live':labels[k]}</button>`).join('')}</div>
+ ${e.state==='done'?button('archive','Hapus dari streaming',e.id,'archiveAction'):''}</div></article>`).join('')||'<div class="panel">Belum ada acara. Klik Buat acara untuk menjadwalkan nobar pertama.</div>'}`
 }
 function edit(id){
  const e=events.find(v=>v.id===id)||{starts:new Date()}
@@ -173,6 +183,21 @@ document.addEventListener('click',ev=>{
  case 'back':browsing=true;sequence++;playing='';draw();break
  case 'logout':await api('logout');login();break
  case 'dashboard':await dashboard();break
+ case 'archives':await dashboard(true);break
+ case 'archive':case 'restore':{
+ const e=events.find(v=>v.id===id)
+ if(!e||e.state!=='done'||!!e.archived!==(act==='restore'))return
+ const title=esc(e.title),removing=act==='archive'
+ popup(`<h2>${removing?'Hapus dari streaming?':'Pulihkan acara?'}</h2><p><strong>${title}</strong></p><p>${removing?'Acara akan dipindahkan ke Arsip dan tidak bisa dibuka penonton. Poster dan token tetap tersimpan.':'Acara akan tampil kembali dengan status Selesai. Token yang masih aktif bisa digunakan lagi.'}</p><div class="actions">${button('close','Batal')}${button(removing?'confirmArchive':'confirmRestore',removing?'Ya, hapus':'Ya, pulihkan',id,'primary')}</div>`)
+ break}
+ case 'confirmArchive':case 'confirmRestore':{
+ const removing=act==='confirmArchive'
+ await api(removing?'archive':'restore',{id})
+ modal.close()
+ await dashboard()
+ toast(removing?'Acara dipindahkan ke Arsip.':'Acara kembali ke daftar streaming.')
+ break}
+
  case 'edit':edit(id);break
  case 'remove':posterChange=null;$('#photo').value='';$('#preview').src='/onjkt.webp';break
  case 'live':case 'soon':case 'done':

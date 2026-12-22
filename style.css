@@ -11,3 +11,7 @@
 .get-token{display:flex;justify-content:center;align-items:center;gap:7px;padding:12px 8px;border:1px solid #a1d9ba;border-radius:12px;color:#08623d;background:#f1fcf5;font:bold 14px/1.35 Arial,sans-serif;text-align:center;min-height:46px}
 .get-token svg{flex:none}.details .get-token{margin-top:10px}.get-token:hover,.get-token:focus-visible{background:#dcf7e9;border-color:#178451}
 #enter .get-token{margin-top:-6px}
+
+.sections{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}
+.archiveAction{font-size:14px;padding:9px 12px;color:#ae102d;background:#fff;border:1px solid #eeafba;margin-top:14px}
+.archiveAction:hover{background:#fff0f3}
