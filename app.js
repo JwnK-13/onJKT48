@@ -19,6 +19,11 @@ async function api(action,data={}){
 function popup(html){modal.innerHTML='<button class="close" aria-label="Tutup" data-act="close">×</button>'+html;modal.showModal()}
 const button=(act,label,id='',cls='light')=>`<button type="button" class="${cls}" data-act="${act}" data-id="${id}">${label}</button>`
 const row=(e,buttons)=>`<article class="row"><time><b>${fmt(e.starts,{day:'2-digit'})}</b>${fmt(e.starts,{month:'short'})}</time><div class="grow"><strong>${esc(e.title)}</strong><small>${time(e.starts)} · ${labels[e.state]}</small></div>${buttons}</article>`
+const waNumber='6285381604786'
+function requestToken(e){
+ const text=['Halo admin onJKT48! 👋','Aku mau minta token nobar untuk acara ini.','',e.title,date(e.starts)+' · '+time(e.starts),'','Gimana cara dapetinnya, ya? Terima kasih!'].join('\n')
+ return `<a class="get-token" href="https://wa.me/${waNumber}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M4 17A10 10 0 1 1 8 21L2 22Z"/><path fill="currentColor" stroke="none" d="M8 6Q6 7 7 10Q9 16 15 17Q18 17 18 14L15 12.5L13.5 14Q11 13 10 10.5L11 9L9.5 6Z"/></svg>Dapatkan token via WhatsApp</a>`
+}
 function ordered(list){
  const rank={live:0,soon:1,draft:2,done:3}
  return [...list].sort((a,b)=>rank[a.state]-rank[b.state]||(a.state==='done'?-1:1)*(Date.parse(a.starts)-Date.parse(b.starts)))
@@ -27,7 +32,7 @@ const cover=e=>demo&&e.poster?'data:image/jpeg;base64,'+e.poster:e.poster_key?'/
 function draw(){
  selected=events[0]?.id||''
  main.innerHTML=`<div class="mast hero"><div><div class="kicker"><i></i> ONJKT48 COMMUNITY</div><h1>Ruang nobar</h1><p>Pilih acara dan masuk dengan token kamu.</p></div><img src="/onjkt.webp" alt="onJKT48"></div>
- <section id="schedule"><div class="heading"><h2>Jadwal nobar</h2><span>Waktu Indonesia Barat</span></div><div class="grid">${events.map(e=>`<article class="card"><div class="photo"><img loading="lazy" src="${cover(e)}" alt="${esc(e.title)}"></div><div class="details">${badge(e)}<small>${date(e.starts)} · ${time(e.starts)}</small><h3>${esc(e.title)}</h3><p>${esc(e.description)}</p>${button('choose','Masuk dengan token →',e.id,'primary')}</div></article>`).join('')||'<p>Belum ada acara terjadwal.</p>'}</div></section>`
+ <section id="schedule"><div class="heading"><h2>Jadwal nobar</h2><span>Waktu Indonesia Barat</span></div><div class="grid">${events.map(e=>`<article class="card"><div class="photo"><img loading="lazy" src="${cover(e)}" alt="${esc(e.title)}"></div><div class="details">${badge(e)}<small>${date(e.starts)} · ${time(e.starts)}</small><h3>${esc(e.title)}</h3><p>${esc(e.description)}</p>${button('choose','Masuk dengan token →',e.id,'primary')}${requestToken(e)}</div></article>`).join('')||'<p>Belum ada acara terjadwal.</p>'}</div></section>`
 }
 
 async function refresh(){
@@ -60,7 +65,7 @@ async function choose(id){
  const x=await api('check',{id})
  if(selected!==id||modal.open)return
  if(x.access){browsing=false;return watch(e,x)}
- popup(`<h2>Masuk ruang nobar</h2><p>${esc(e.title)}</p><form id="enter"><label>Token acara<input name="code" placeholder="ON-XXXX-XXXX-XXXX-XXXX-XXXX" required maxlength="50" autocomplete="off" autofocus></label><small>${demo?'Coba token DEMO48':'Token terikat ke browser ini setelah berhasil masuk.'}</small><button>Masuk →</button></form>`)
+ popup(`<h2>Masuk ruang nobar</h2><p>${esc(e.title)}</p><form id="enter"><label>Token acara<input name="code" placeholder="ON-XXXX-XXXX-XXXX-XXXX-XXXX" required maxlength="50" autocomplete="off" autofocus></label><small>${demo?'Coba token DEMO48':'Token terikat ke browser ini setelah berhasil masuk.'}</small><button>Masuk →</button>${requestToken(e)}</form>`)
 }
 function login(){
  links.innerHTML='<a href="/">Halaman nobar</a>'
@@ -163,7 +168,7 @@ document.addEventListener('click',ev=>{
  run(b,async()=>{
  switch(act){
  case 'close':modal.close();break
- case 'help':popup('<h2>Cara masuk</h2><p>1. Pilih acara sesuai token dari pengurus komunitas.</p><p>2. Masukkan token di browser yang akan dipakai menonton.</p><p>3. Saat siaran dibuka, tekan play. Kalau pindah perangkat atau menghapus cookie, minta admin melepas token lama.</p>');break
+ case 'help':popup('<h2>Cara masuk</h2><p>1. Pilih acara. Kalau belum punya token, tekan Dapatkan token via WhatsApp lalu kirim pesan ke admin.</p><p>2. Masukkan token di browser yang akan dipakai menonton.</p><p>3. Saat siaran dibuka, tekan play. Kalau pindah perangkat atau menghapus cookie, minta admin melepas token lama.</p>');break
  case 'join':case 'choose':await choose(id||selected);break
  case 'back':browsing=true;sequence++;playing='';draw();break
  case 'logout':await api('logout');login();break
